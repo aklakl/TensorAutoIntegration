@@ -1,0 +1,19 @@
+name: "TensorAutoBuildMap: Run Tests"
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "TensorAutoBuildMap/**"
+  pull_request:
+    branches: [main, master]
+    paths:
+      - "TensorAutoBuildMap/**"
+
+jobs:
+  test:
+    uses: ./.github/workflows/_python-test.yml
+    with:
+      project_dir: TensorAutoBuildMap
+      python_versions: '["3.9", "3.10", "3.11", "3.12"]'
+      test_command: "python -m unittest test_upload_postprocessed_rtk_to_s3 -v"

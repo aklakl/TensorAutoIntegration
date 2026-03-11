@@ -32,6 +32,13 @@ flowchart TD
 
     subgraph step4 [Step 4 – Verify]
         Verify["aws s3 ls each uploaded .txt"]
+    end
+
+    subgraph step5 [Step 5 – Display Listing]
+        Listing["aws s3 ls … | grep .txt/.xray\nVisual confirmation"]
+    end
+
+    subgraph step6 [Step 6 – Summary]
         Report["Print summary report"]
     end
 
@@ -45,7 +52,8 @@ flowchart TD
     Copy --> Upload
     Upload --> Loop
     Upload --> Verify
-    Verify --> Report
+    Verify --> Listing
+    Listing --> Report
 ```
 
 ## S3 Directory Structure
@@ -139,9 +147,20 @@ python3 upload_postprocessed_rtk_to_s3.py \
   2. Uploads the renamed file to the same S3 directory via `aws s3 cp`.
 - The original file is never modified. All copies live in a `tempfile.TemporaryDirectory` that is automatically cleaned up.
 
-### Step 4 – Verify and report
+### Step 4 – Verify uploads
 
 - For each uploaded `.txt`, runs `aws s3 ls` to confirm it exists on S3.
+- Marks each file as verified or missing.
+
+### Step 5 – Display S3 listing
+
+- Lists all `.txt` and `.xray` files in the S3 date directory for visual confirmation.
+- Equivalent to: `aws s3 ls s3://{bucket}/raw/new_map/{vehicle_id}/{date}/ | grep -E '\.(txt|xray)$'`
+- Displays each matching file with its S3 metadata (date, size, name) and total count.
+- Skipped in `--dry_run` mode.
+
+### Step 6 – Summary
+
 - Prints a summary:
   - Total xray files found
   - Upload successes / failures

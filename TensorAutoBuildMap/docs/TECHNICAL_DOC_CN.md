@@ -32,6 +32,13 @@ flowchart TD
 
     subgraph step4 [步骤 4 – 验证]
         Verify["aws s3 ls 检查每个已上传的 .txt"]
+    end
+
+    subgraph step5 [步骤 5 – 显示列表]
+        Listing["aws s3 ls … | grep .txt/.xray\n可视化确认"]
+    end
+
+    subgraph step6 [步骤 6 – 汇总]
         Report["输出汇总报告"]
     end
 
@@ -45,7 +52,8 @@ flowchart TD
     Copy --> Upload
     Upload --> Loop
     Upload --> Verify
-    Verify --> Report
+    Verify --> Listing
+    Listing --> Report
 ```
 
 ## S3 目录结构
@@ -139,9 +147,20 @@ python3 upload_postprocessed_rtk_to_s3.py \
   2. 通过 `aws s3 cp` 上传至 S3 对应目录。
 - 原始文件不会被修改。所有副本存放于 `tempfile.TemporaryDirectory`，程序结束后自动清理。
 
-### 步骤 4 – 验证并汇总
+### 步骤 4 – 验证上传
 
 - 对每个已上传的 `.txt`，执行 `aws s3 ls` 确认其在 S3 上存在。
+- 标记每个文件为已验证或缺失。
+
+### 步骤 5 – 显示 S3 文件列表
+
+- 列出 S3 日期目录下所有 `.txt` 和 `.xray` 文件，方便用户肉眼确认。
+- 等效命令：`aws s3 ls s3://{bucket}/raw/new_map/{vehicle_id}/{date}/ | grep -E '\.(txt|xray)$'`
+- 显示每个匹配文件的 S3 元数据（日期、大小、文件名）及文件总数。
+- `--dry_run` 模式下跳过此步骤。
+
+### 步骤 6 – 汇总
+
 - 输出汇总信息：
   - 找到的 xray 文件总数
   - 上传成功 / 失败数

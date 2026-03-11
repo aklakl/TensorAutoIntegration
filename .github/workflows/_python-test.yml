@@ -1,0 +1,60 @@
+name: "Reusable: Python Test"
+
+on:
+  workflow_call:
+    inputs:
+      project_dir:
+        description: "Sub-project directory name"
+        required: true
+        type: string
+      python_versions:
+        description: 'Python versions JSON array, e.g. ["3.9","3.10","3.11","3.12"]'
+        required: false
+        type: string
+        default: '["3.9","3.10","3.11","3.12"]'
+      test_command:
+        description: "Test command to run inside the project directory"
+        required: false
+        type: string
+        default: ""
+      ci_script:
+        description: "Path to a CI script relative to project dir (e.g. .ci/test.sh)"
+        required: false
+        type: string
+        default: ""
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        python-version: ${{ fromJson(inputs.python_versions) }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        working-directory: ${{ inputs.project_dir }}
+        run: |
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          fi
+
+      - name: Run tests (command)
+        if: inputs.test_command != ''
+        working-directory: ${{ inputs.project_dir }}
+        run: ${{ inputs.test_command }}
+
+      - name: Run tests (CI script)
+        if: inputs.ci_script != ''
+        working-directory: ${{ inputs.project_dir }}
+        run: |
+          chmod +x ${{ inputs.ci_script }}
+          ./${{ inputs.ci_script }}

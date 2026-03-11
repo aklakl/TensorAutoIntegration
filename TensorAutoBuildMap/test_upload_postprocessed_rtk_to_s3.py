@@ -15,6 +15,7 @@ from unittest.mock import MagicMock, call, patch
 
 from upload_postprocessed_rtk_to_s3 import (
     build_s3_dir,
+    list_txt_and_xray_files,
     list_xray_files,
     parse_date_from_filename,
     process_uploads,
@@ -100,6 +101,59 @@ class TestListXrayFiles(unittest.TestCase):
         )
         result = list_xray_files("s3://bucket/path/")
         self.assertEqual(result, [])
+
+
+class TestListTxtAndXrayFiles(unittest.TestCase):
+    """Tests for listing .txt and .xray files from S3 (mocked)."""
+
+    @patch("upload_postprocessed_rtk_to_s3.run_cmd")
+    def test_returns_txt_and_xray_only(self, mock_cmd):
+        mock_cmd.return_value = MagicMock(
+            returncode=0,
+            stdout=(
+                "2025-08-06 10:00:00  123456 2025-08-06-14-45-59.xray\n"
+                "2025-08-06 10:01:00    2048 2025-08-06-14-45-59.txt\n"
+                "2025-08-06 10:02:00  789012 2025-08-06-14-52-27.xray\n"
+                "2025-08-06 10:03:00    4096 some-log-file.log\n"
+                "2025-08-06 10:04:00    1024 2025-08-06-14-52-27.txt\n"
+            ),
+        )
+        result = list_txt_and_xray_files("s3://bucket/path/")
+        self.assertEqual(len(result), 4)
+        self.assertTrue(all(
+            e.endswith(".xray") or e.endswith(".txt") for e in result
+        ))
+
+    @patch("upload_postprocessed_rtk_to_s3.run_cmd")
+    def test_returns_empty_on_error(self, mock_cmd):
+        mock_cmd.return_value = MagicMock(
+            returncode=1, stderr="AccessDenied"
+        )
+        result = list_txt_and_xray_files("s3://bucket/path/")
+        self.assertEqual(result, [])
+
+    @patch("upload_postprocessed_rtk_to_s3.run_cmd")
+    def test_returns_empty_when_no_match(self, mock_cmd):
+        mock_cmd.return_value = MagicMock(
+            returncode=0,
+            stdout="2025-08-06 10:00:00  1024 some-log-file.log\n",
+        )
+        result = list_txt_and_xray_files("s3://bucket/path/")
+        self.assertEqual(result, [])
+
+    @patch("upload_postprocessed_rtk_to_s3.run_cmd")
+    def test_excludes_non_matching_extensions(self, mock_cmd):
+        mock_cmd.return_value = MagicMock(
+            returncode=0,
+            stdout=(
+                "2025-08-06 10:00:00  100 file.xray\n"
+                "2025-08-06 10:01:00  200 file.txt\n"
+                "2025-08-06 10:02:00  300 file.csv\n"
+                "2025-08-06 10:03:00  400 file.json\n"
+            ),
+        )
+        result = list_txt_and_xray_files("s3://bucket/path/")
+        self.assertEqual(len(result), 2)
 
 
 class TestUploadFile(unittest.TestCase):
@@ -222,10 +276,11 @@ class TestVerifyUploads(unittest.TestCase):
 class TestMainCLI(unittest.TestCase):
     """Integration-level tests for the CLI entry point (mocked AWS calls)."""
 
+    @patch("upload_postprocessed_rtk_to_s3.list_txt_and_xray_files", return_value=[])
     @patch("upload_postprocessed_rtk_to_s3.verify_s3_file", return_value=True)
     @patch("upload_postprocessed_rtk_to_s3.upload_file", return_value=True)
     @patch("upload_postprocessed_rtk_to_s3.list_xray_files")
-    def test_end_to_end_dry_run(self, mock_list, mock_upload, mock_verify):
+    def test_end_to_end_dry_run(self, mock_list, mock_upload, mock_verify, mock_listing):
         mock_list.return_value = ["2025-08-06-14-45-59.xray"]
 
         with tempfile.NamedTemporaryFile(
@@ -245,16 +300,24 @@ class TestMainCLI(unittest.TestCase):
 
             mock_upload.assert_not_called()
             mock_verify.assert_not_called()
+            mock_listing.assert_not_called()
         finally:
             Path(tmp_path).unlink(missing_ok=True)
 
+    @patch("upload_postprocessed_rtk_to_s3.list_txt_and_xray_files")
     @patch("upload_postprocessed_rtk_to_s3.verify_s3_file", return_value=True)
     @patch("upload_postprocessed_rtk_to_s3.upload_file", return_value=True)
     @patch("upload_postprocessed_rtk_to_s3.list_xray_files")
-    def test_end_to_end_real_upload(self, mock_list, mock_upload, mock_verify):
+    def test_end_to_end_real_upload(self, mock_list, mock_upload, mock_verify, mock_listing):
         mock_list.return_value = [
             "2025-08-06-14-45-59.xray",
             "2025-08-06-14-52-27.xray",
+        ]
+        mock_listing.return_value = [
+            "2025-08-06 10:00:00  123456 2025-08-06-14-45-59.xray",
+            "2025-08-06 10:01:00    2048 2025-08-06-14-45-59.txt",
+            "2025-08-06 10:02:00  789012 2025-08-06-14-52-27.xray",
+            "2025-08-06 10:03:00    1024 2025-08-06-14-52-27.txt",
         ]
 
         with tempfile.NamedTemporaryFile(
@@ -271,6 +334,7 @@ class TestMainCLI(unittest.TestCase):
 
             self.assertEqual(mock_upload.call_count, 2)
             self.assertEqual(mock_verify.call_count, 2)
+            mock_listing.assert_called_once()
         finally:
             Path(tmp_path).unlink(missing_ok=True)
 

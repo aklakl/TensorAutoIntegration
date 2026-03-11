@@ -1,0 +1,8 @@
+
+python3 upload_postprocessed_rtk_to_s3.py --rtk_txt /home/mingli/game_engine_map/20260303/20260303_PAC1-Northside-North-Whisman.txt   
+
+
+
+python3 upload_postprocessed_rtk_to_s3.py --rtk_txt /home/mingli/game_engine_map/20260304/20260304-pac19-Rex-Manor.txt  --vehicle_id pacifica-us-19x1 --dry_run
+
+

@@ -8,7 +8,9 @@ date (YYYYMMDD), this script:
   1. Parses the date from the filename (or uses a manual override).
   2. Lists all .xray files on S3 for that date and vehicle.
   3. For each xray file, creates a renamed copy of the txt and uploads it.
-  4. Verifies every upload and prints a summary report.
+  4. Verifies every upload.
+  5. Lists all .txt and .xray files on S3 for visual confirmation.
+  6. Prints a summary report.
 
 Author: Ming Li <mingli19850915@gmail.com>
 Date:   2026-03-10
@@ -22,6 +24,20 @@ import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
+
+
+# ---------------------------------------------------------------------------
+# Terminal colors
+# ---------------------------------------------------------------------------
+
+class _Color:
+    YELLOW = "\033[33m"
+    BOLD_YELLOW = "\033[1;33m"
+    RESET = "\033[0m"
+
+def warn(text: str) -> str:
+    """Wrap text in bold-yellow ANSI escape codes (warning color)."""
+    return f"{_Color.BOLD_YELLOW}{text}{_Color.RESET}"
 
 
 # ---------------------------------------------------------------------------
@@ -62,6 +78,19 @@ def verify_s3_file(s3_path: str) -> bool:
     if result.returncode != 0 or not result.stdout.strip():
         return False
     return True
+
+
+def list_txt_and_xray_files(s3_dir: str) -> list[str]:
+    """List all .txt and .xray files in an S3 directory for visual confirmation."""
+    result = run_cmd(["aws", "s3", "ls", s3_dir], check=False)
+    if result.returncode != 0:
+        print(f"  [ERROR] Failed to list {s3_dir}: {result.stderr.strip()}")
+        return []
+    return [
+        line.rstrip()
+        for line in result.stdout.strip().splitlines()
+        if line.strip().endswith(".txt") or line.strip().endswith(".xray")
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -121,7 +150,7 @@ def process_uploads(
             print(f"  Upload : {s3_dest}")
 
             if dry_run:
-                print("  (dry run – skipped)")
+                print(warn("  (dry run – skipped)"))
                 succeeded.append(xray_name)
                 continue
 
@@ -174,7 +203,10 @@ def print_summary(
 ) -> None:
     """Print a human-readable summary of the upload results."""
     print("\n" + "=" * 60)
-    print("SUMMARY")
+    if dry_run:
+        print(warn("SUMMARY  [DRY RUN — no actual changes were made]"))
+    else:
+        print("SUMMARY")
     print("=" * 60)
     print(f"  Total xray files found  : {total}")
     print(f"  Upload succeeded        : {len(succeeded)}")
@@ -182,8 +214,6 @@ def print_summary(
     if not dry_run:
         print(f"  Verification passed     : {len(verified)}")
         print(f"  Verification missing    : {len(missing)}")
-    else:
-        print("  (dry run – no actual uploads or verification)")
 
     if failed:
         print("\n  Failed uploads:")
@@ -193,6 +223,9 @@ def print_summary(
         print("\n  Missing after upload:")
         for name in missing:
             print(f"    - {name}")
+
+    if dry_run:
+        print(warn("\n  *** DRY RUN: No files were uploaded, verified, or modified. ***"))
     print("=" * 60)
 
 
@@ -244,6 +277,11 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
+    if args.dry_run:
+        print(warn("\n" + "*" * 60))
+        print(warn("  DRY RUN MODE — no files will be uploaded or modified"))
+        print(warn("*" * 60))
+
     # -- Step 1: Validate local file and resolve date ----------------------
     print("\n=== Step 1: Validate local file & parse date ===")
 
@@ -289,7 +327,22 @@ def main() -> None:
 
     verified, missing = verify_uploads(succeeded, s3_dir, args.dry_run)
 
-    # -- Step 5: Summary ---------------------------------------------------
+    # -- Step 5: Display all .txt and .xray files on S3 --------------------
+    print("\n=== Step 5: S3 listing — .txt & .xray files ===")
+    print(f"  aws s3 ls {s3_dir} | grep -E '\\.(txt|xray)$'")
+
+    if args.dry_run:
+        print(warn("  (dry run – skipped)"))
+    else:
+        listing = list_txt_and_xray_files(s3_dir)
+        if listing:
+            for entry in listing:
+                print(f"  {entry}")
+            print(f"\n  Total: {len(listing)} file(s)")
+        else:
+            print("  (no .txt or .xray files found)")
+
+    # -- Step 6: Summary ---------------------------------------------------
     print_summary(
         total=len(xray_files),
         succeeded=succeeded,
