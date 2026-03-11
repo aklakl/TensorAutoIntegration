@@ -16,4 +16,4 @@ jobs:
     with:
       project_dir: TensorAutoBuildMap
       python_versions: '["3.9", "3.10", "3.11", "3.12"]'
-      test_command: "python -m unittest test_upload_postprocessed_rtk_to_s3 -v"
+      test_command: "python -m unittest discover -s test -t . -v"
